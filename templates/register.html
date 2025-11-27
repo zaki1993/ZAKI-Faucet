@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block title %}Register - {{ faucet_name }}{% endblock %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-card register-card">
+        <div class="auth-header">
+            <div class="auth-icon">
+                <i class="fas fa-user-plus"></i>
+            </div>
+            <h1>Create Account</h1>
+            <p>Join ZAKI Faucet and start earning free crypto</p>
+        </div>
+        
+        <form class="auth-form recaptcha-form" method="POST" action="{{ url_for('auth.register') }}" data-recaptcha-action="register">
+            <div class="form-group">
+                <label for="username">
+                    <i class="fas fa-user"></i>
+                    <span>Username</span>
+                </label>
+                <input type="text" id="username" name="username" required 
+                       placeholder="Choose a unique username"
+                       minlength="3" maxlength="20"
+                       pattern="[a-zA-Z0-9_]+"
+                       autocomplete="username">
+                <small class="form-hint">3-20 characters, letters, numbers, underscores only</small>
+            </div>
+            
+            <div class="form-group">
+                <label for="email">
+                    <i class="fas fa-envelope"></i>
+                    <span>FaucetPay Email</span>
+                </label>
+                <input type="email" id="email" name="email" required 
+                       placeholder="Your FaucetPay account email"
+                       autocomplete="email">
+                <small class="form-hint">Use the email registered with FaucetPay</small>
+            </div>
+            
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="password">
+                        <i class="fas fa-lock"></i>
+                        <span>Password</span>
+                    </label>
+                    <div class="password-input">
+                        <input type="password" id="password" name="password" required 
+                               placeholder="Create password"
+                               minlength="6"
+                               autocomplete="new-password">
+                        <button type="button" class="password-toggle" onclick="togglePassword('password')">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="confirm_password">
+                        <i class="fas fa-lock"></i>
+                        <span>Confirm Password</span>
+                    </label>
+                    <div class="password-input">
+                        <input type="password" id="confirm_password" name="confirm_password" required 
+                               placeholder="Confirm password"
+                               minlength="6"
+                               autocomplete="new-password">
+                        <button type="button" class="password-toggle" onclick="togglePassword('confirm_password')">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <small class="form-hint">Password must be at least 6 characters</small>
+            
+            <div class="form-notice">
+                <i class="fas fa-info-circle"></i>
+                <p>By registering, you agree to use your FaucetPay email for receiving payments. One account per IP address is allowed.</p>
+            </div>
+            
+            <!-- reCAPTCHA Notice -->
+            <div class="recaptcha-notice">
+                <div class="recaptcha-badge-custom">
+                    <i class="fas fa-shield-halved"></i>
+                    <div class="recaptcha-text">
+                        <span class="recaptcha-title">Protected by reCAPTCHA</span>
+                        <span class="recaptcha-links">
+                            <a href="https://policies.google.com/privacy" target="_blank">Privacy</a> · 
+                            <a href="https://policies.google.com/terms" target="_blank">Terms</a>
+                        </span>
+                    </div>
+                </div>
+            </div>
+            
+            <button type="submit" class="btn btn-primary btn-full">
+                <i class="fas fa-rocket"></i>
+                <span>Create Account</span>
+            </button>
+        </form>
+        
+        <div class="auth-footer">
+            <p>Already have an account?</p>
+            <a href="{{ url_for('auth.login') }}" class="auth-link">
+                <i class="fas fa-sign-in-alt"></i>
+                <span>Login</span>
+            </a>
+        </div>
+    </div>
+    
+    <div class="auth-features">
+        <div class="auth-feature">
+            <i class="fas fa-gift"></i>
+            <span>Free Crypto</span>
+        </div>
+        <div class="auth-feature">
+            <i class="fas fa-clock"></i>
+            <span>Claim Every 15 Min</span>
+        </div>
+        <div class="auth-feature">
+            <i class="fas fa-wallet"></i>
+            <span>FaucetPay Payout</span>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+
+{% block title %}{{ currencies[currency].name }} Faucet - {{ faucet_name }}{% endblock %}
+
+{% block content %}
+<div class="faucet-container">
+    <!-- Faucet Header -->
+    <div class="faucet-header" style="--accent: {{ currencies[currency].color }}; --gradient: {{ currencies[currency].gradient }}">
+        <div class="faucet-icon">
+            <i class="{{ currencies[currency].icon }}"></i>
+        </div>
+        <div class="faucet-title-section">
+            <h1>{{ currencies[currency].name }} Faucet</h1>
+            <p>Claim free {{ currency }} tokens every 15 minutes</p>
+        </div>
+        <div class="faucet-badge">
+            <i class="fas fa-check-circle"></i>
+            <span>FaucetPay Verified</span>
+        </div>
+    </div>
+
+    <!-- Currency Tabs -->
+    <div class="faucet-tabs-wrapper">
+        <div class="faucet-tabs">
+            {% for code, curr in currencies.items() %}
+            <a href="{{ url_for('main.faucet', currency=code) }}" 
+               class="faucet-tab {% if currency == code %}active{% endif %}"
+               style="--accent: {{ curr.color }}">
+                <i class="{{ curr.icon }}"></i>
+                <span>{{ code }}</span>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Main Content Grid -->
+    <div class="faucet-grid">
+        <!-- Claim Section -->
+        <div class="faucet-claim-section">
+            {% if current_user.is_authenticated %}
+                {% if can_claim %}
+                <div class="claim-ready">
+                    <div class="claim-ready-icon pulse">
+                        <i class="fas fa-gift"></i>
+                    </div>
+                    <h2>Ready to Claim!</h2>
+                    <p>Select your preferred method and click claim</p>
+                    
+                    <form action="{{ url_for('main.claim', currency=currency) }}" method="POST" 
+                          class="claim-form-unified recaptcha-form" data-recaptcha-action="claim">
+                        
+                        <!-- Hidden form token -->
+                        <input type="hidden" name="form_token" value="{{ form_token }}">
+                        
+                        <!-- Honeypot fields -->
+                        <div style="position: absolute; left: -9999px; opacity: 0; height: 0;">
+                            <input type="text" name="website" tabindex="-1" autocomplete="off">
+                            <input type="text" name="url" tabindex="-1" autocomplete="off">
+                        </div>
+                        
+                        <!-- Claim Type Selection -->
+                        <div class="claim-type-selector">
+                            <label class="claim-option" for="instant">
+                                <input type="radio" name="claim_type" id="instant" value="instant">
+                                <div class="option-content">
+                                    <div class="option-icon instant">
+                                        <i class="fas fa-bolt"></i>
+                                    </div>
+                                    <div class="option-info">
+                                        <span class="option-title">Instant Pay</span>
+                                        <span class="option-desc">{{ instant_percentage }}% sent to FaucetPay</span>
+                                    </div>
+                                    <div class="option-check">
+                                        <i class="fas fa-check"></i>
+                                    </div>
+                                </div>
+                            </label>
+                            
+                            <label class="claim-option" for="collect">
+                                <input type="radio" name="claim_type" id="collect" value="collect" checked>
+                                <div class="option-content">
+                                    <div class="option-icon collect">
+                                        <i class="fas fa-piggy-bank"></i>
+                                    </div>
+                                    <div class="option-info">
+                                        <span class="option-title">Collect Tokens</span>
+                                        <span class="option-desc">Withdraw at {{ "{:,}".format(min_withdraw) }}+ tokens</span>
+                                    </div>
+                                    <div class="option-check">
+                                        <i class="fas fa-check"></i>
+                                    </div>
+                                </div>
+                            </label>
+                        </div>
+                        
+                        <!-- reCAPTCHA Notice -->
+                        <div class="recaptcha-notice">
+                            <div class="recaptcha-badge-custom">
+                                <i class="fas fa-shield-halved"></i>
+                                <div class="recaptcha-text">
+                                    <span class="recaptcha-title">Protected by reCAPTCHA</span>
+                                    <span class="recaptcha-links">
+                                        <a href="https://policies.google.com/privacy" target="_blank">Privacy</a> · 
+                                        <a href="https://policies.google.com/terms" target="_blank">Terms</a>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Claim Button -->
+                        <button type="submit" class="btn btn-primary btn-claim btn-full">
+                            <i class="fas fa-hand-holding-usd"></i>
+                            <span>Claim Tokens</span>
+                        </button>
+                    </form>
+                    
+                    <div class="current-balance">
+                        <span>Your Balance:</span>
+                        <span class="balance-value">{{ "{:,}".format(token_balance) }} tokens</span>
+                    </div>
+                </div>
+                {% else %}
+                <div class="claim-cooldown">
+                    <div class="cooldown-circle" id="cooldownCircle" data-seconds="{{ cooldown_remaining }}" data-total="{{ cooldown_total }}">
+                        <svg viewBox="0 0 140 140">
+                            <circle class="cooldown-bg" cx="70" cy="70" r="62"></circle>
+                            <circle class="cooldown-progress" cx="70" cy="70" r="62" id="cooldownProgress"></circle>
+                        </svg>
+                        <div class="cooldown-inner">
+                            <i class="fas fa-hourglass-half"></i>
+                            <div class="cooldown-time-display">
+                                <span class="cooldown-minutes" id="cooldownMinutes">{{ (cooldown_remaining // 60)|int }}</span>
+                                <span class="cooldown-sep">:</span>
+                                <span class="cooldown-seconds" id="cooldownSeconds">{{ "%02d"|format(cooldown_remaining % 60) }}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <h2>Please Wait</h2>
+                    <p>You can claim again in <span id="cooldownText">{{ cooldown_remaining // 60 }}m {{ cooldown_remaining % 60 }}s</span></p>
+                    
+                    <div class="current-balance">
+                        <span>Your Balance:</span>
+                        <span class="balance-value">{{ "{:,}".format(token_balance) }} tokens</span>
+                    </div>
+                </div>
+                {% endif %}
+            {% else %}
+            <div class="claim-login-required">
+                <div class="login-icon">
+                    <i class="fas fa-user-lock"></i>
+                </div>
+                <h2>Login Required</h2>
+                <p>Please login or register to claim free {{ currencies[currency].name }} tokens</p>
+                <div class="auth-buttons">
+                    <a href="{{ url_for('auth.login') }}" class="btn btn-primary">
+                        <i class="fas fa-sign-in-alt"></i>
+                        <span>Login</span>
+                    </a>
+                    <a href="{{ url_for('auth.register') }}" class="btn btn-outline">
+                        <i class="fas fa-user-plus"></i>
+                        <span>Register</span>
+                    </a>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Stats Sidebar -->
+        <div class="faucet-sidebar">
+            <!-- Faucet Stats -->
+            <div class="sidebar-card stats-card" style="--accent: {{ currencies[currency].color }}">
+                <h3>
+                    <i class="fas fa-chart-bar"></i>
+                    <span>Faucet Stats</span>
+                </h3>
+                <div class="stat-item">
+                    <span class="stat-label">Total Tokens</span>
+                    <span class="stat-value">{{ "{:,}".format(total_tokens) }}</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Crypto Sent</span>
+                    <span class="stat-value">{{ "{:,}".format(total_crypto) }} {{ currencies[currency].unit }}</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Total Claims</span>
+                    <span class="stat-value">{{ "{:,}".format(total_claims) }}</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Days Running</span>
+                    <span class="stat-value">{{ days_running }}</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Token Rate</span>
+                    <span class="stat-value">1 = {{ token_rate }} {{ currencies[currency].unit }}</span>
+                </div>
+            </div>
+
+            <!-- Top Claimers -->
+            <div class="sidebar-card leaderboard-card">
+                <h3>
+                    <i class="fas fa-trophy"></i>
+                    <span>Top Claimers</span>
+                </h3>
+                {% if top_users %}
+                <div class="mini-leaderboard">
+                    {% for user in top_users[:5] %}
+                    <div class="mini-lb-row {% if loop.index <= 3 %}rank-{{ loop.index }}{% endif %}">
+                        <span class="mini-rank">
+                            {% if loop.index == 1 %}🥇
+                            {% elif loop.index == 2 %}🥈
+                            {% elif loop.index == 3 %}🥉
+                            {% else %}#{{ loop.index }}{% endif %}
+                        </span>
+                        <span class="mini-user">{{ user.username }}</span>
+                        <span class="mini-amount">{{ "{:,}".format(user.total|int) }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="no-data">No claimers yet</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Claims Table -->
+    <div class="recent-section">
+        <div class="section-header">
+            <h2>
+                <i class="fas fa-history"></i>
+                <span>Last 10 Claims</span>
+            </h2>
+        </div>
+        
+        <div class="claims-table-wrapper">
+            {% if recent_claims %}
+            <table class="modern-table">
+                <thead>
+                    <tr>
+                        <th><i class="fas fa-clock"></i> Time</th>
+                        <th><i class="fas fa-user"></i> User</th>
+                        <th><i class="fas fa-tag"></i> Type</th>
+                        <th><i class="fas fa-coins"></i> Tokens</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for claim in recent_claims %}
+                    <tr>
+                        <td class="time-cell">
+                            {{ claim.created_at.strftime('%Y-%m-%d %H:%M') }}
+                        </td>
+                        <td class="user-cell">
+                            <div class="table-user">
+                                <div class="table-avatar" style="background: {{ currencies[currency].gradient }}">
+                                    {{ claim.user.username[0]|upper if claim.user else '?' }}
+                                </div>
+                                <span>{{ claim.user.username if claim.user else 'Anonymous' }}</span>
+                            </div>
+                        </td>
+                        <td class="type-cell">
+                            <span class="claim-type-badge {{ claim.claim_type }}">
+                                {% if claim.claim_type == 'instant' %}
+                                <i class="fas fa-bolt"></i> Instant
+                                {% else %}
+                                <i class="fas fa-piggy-bank"></i> Collect
+                                {% endif %}
+                            </span>
+                        </td>
+                        <td class="amount-cell" style="--accent: {{ currencies[currency].color }}">
+                            <span class="claim-amount">{{ claim.tokens }}</span>
+                            <span class="claim-unit">tokens</span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty-state">
+                <i class="fas fa-inbox"></i>
+                <p>No claims yet. Be the first to claim!</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Cooldown timer
+const cooldownCircle = document.getElementById('cooldownCircle');
+if (cooldownCircle) {
+    let seconds = parseInt(cooldownCircle.dataset.seconds);
+    const totalSeconds = parseInt(cooldownCircle.dataset.total);
+    const cooldownMinutes = document.getElementById('cooldownMinutes');
+    const cooldownSeconds = document.getElementById('cooldownSeconds');
+    const cooldownText = document.getElementById('cooldownText');
+    const cooldownProgress = document.getElementById('cooldownProgress');
+    const circumference = 2 * Math.PI * 62;
+    
+    cooldownProgress.style.strokeDasharray = circumference;
+    
+    function updateCooldown() {
+        if (seconds > 0) {
+            seconds--;
+            
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            
+            cooldownMinutes.textContent = mins;
+            cooldownSeconds.textContent = secs.toString().padStart(2, '0');
+            cooldownText.textContent = `${mins}m ${secs}s`;
+            
+            const progress = (seconds / totalSeconds) * circumference;
+            cooldownProgress.style.strokeDashoffset = circumference - progress;
+            
+            setTimeout(updateCooldown, 1000);
+        } else {
+            location.reload();
+        }
+    }
+    
+    const initialProgress = (seconds / totalSeconds) * circumference;
+    cooldownProgress.style.strokeDashoffset = circumference - initialProgress;
+    
+    updateCooldown();
+}
+</script>
+{% endblock %}

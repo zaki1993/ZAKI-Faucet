@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ faucet_name }}{% endblock %}</title>
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
+    
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <!-- Animated Background -->
+    <div class="bg-animation">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+        <div class="orb orb-3"></div>
+        <div class="bg-pattern"></div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="{{ url_for('main.home') }}" class="nav-brand">
+                <img src="{{ url_for('static', filename='logo.svg') }}" alt="ZAKI Faucet" class="brand-logo">
+                <span class="brand-text">ZAKI<span class="brand-highlight">Faucet</span></span>
+            </a>
+            
+            <div class="nav-menu">
+                <a href="{{ url_for('main.home') }}" class="nav-link {% if request.endpoint == 'main.home' %}active{% endif %}">
+                    <i class="fas fa-home"></i>
+                    <span>Home</span>
+                </a>
+                
+                <!-- Currency Dropdown -->
+                <div class="nav-dropdown">
+                    <button class="nav-link dropdown-toggle">
+                        <i class="fas fa-coins"></i>
+                        <span>Faucets</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </button>
+                    <div class="dropdown-menu">
+                        {% for code, curr in supported_currencies.items() %}
+                        <a href="{{ url_for('main.faucet', currency=code) }}" class="dropdown-item">
+                            <i class="{{ curr.icon }}" style="color: {{ curr.color }}"></i>
+                            <span>{{ curr.name }}</span>
+                        </a>
+                        {% endfor %}
+                    </div>
+                </div>
+                
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('main.dashboard') }}" class="nav-link {% if request.endpoint == 'main.dashboard' %}active{% endif %}">
+                    <i class="fas fa-tachometer-alt"></i>
+                    <span>Dashboard</span>
+                </a>
+                <a href="{{ url_for('auth.profile') }}" class="nav-link {% if request.endpoint == 'auth.profile' %}active{% endif %}">
+                    <i class="fas fa-user"></i>
+                    <span>Profile</span>
+                </a>
+                <a href="{{ url_for('auth.logout') }}" class="nav-link nav-logout">
+                    <i class="fas fa-sign-out-alt"></i>
+                    <span>Logout</span>
+                </a>
+                {% else %}
+                <a href="{{ url_for('auth.login') }}" class="nav-link {% if request.endpoint == 'auth.login' %}active{% endif %}">
+                    <i class="fas fa-sign-in-alt"></i>
+                    <span>Login</span>
+                </a>
+                <a href="{{ url_for('auth.register') }}" class="nav-btn-primary">
+                    <i class="fas fa-user-plus"></i>
+                    <span>Register</span>
+                </a>
+                {% endif %}
+            </div>
+            
+            <button class="nav-toggle" id="navToggle">
+                <span></span>
+                <span></span>
+                <span></span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Mobile Menu -->
+    <div class="mobile-menu" id="mobileMenu">
+        <div class="mobile-menu-content">
+            <a href="{{ url_for('main.home') }}" class="mobile-link">
+                <i class="fas fa-home"></i> Home
+            </a>
+            
+            <div class="mobile-dropdown">
+                <span class="mobile-dropdown-title">
+                    <i class="fas fa-coins"></i> Faucets
+                </span>
+                <div class="mobile-dropdown-content">
+                    {% for code, curr in supported_currencies.items() %}
+                    <a href="{{ url_for('main.faucet', currency=code) }}" class="mobile-sublink">
+                        <i class="{{ curr.icon }}" style="color: {{ curr.color }}"></i>
+                        {{ curr.name }}
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+            
+            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('main.dashboard') }}" class="mobile-link">
+                <i class="fas fa-tachometer-alt"></i> Dashboard
+            </a>
+            <a href="{{ url_for('auth.profile') }}" class="mobile-link">
+                <i class="fas fa-user"></i> Profile
+            </a>
+            <a href="{{ url_for('auth.logout') }}" class="mobile-link logout">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </a>
+            {% else %}
+            <a href="{{ url_for('auth.login') }}" class="mobile-link">
+                <i class="fas fa-sign-in-alt"></i> Login
+            </a>
+            <a href="{{ url_for('auth.register') }}" class="mobile-link register">
+                <i class="fas fa-user-plus"></i> Register
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flash-container">
+        {% for category, message in messages %}
+        <div class="flash-message flash-{{ category }}">
+            <i class="fas {% if category == 'success' %}fa-check-circle{% elif category == 'error' %}fa-exclamation-circle{% else %}fa-info-circle{% endif %}"></i>
+            <span>{{ message }}</span>
+            <button class="flash-close" onclick="this.parentElement.remove()">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- Main Content -->
+    <main class="main-content">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="footer-container">
+            <div class="footer-brand">
+                <img src="{{ url_for('static', filename='logo.svg') }}" alt="ZAKI Faucet" class="footer-logo">
+                <span>{{ faucet_name }}</span>
+            </div>
+            <div class="footer-info">
+                <p class="token-info">
+                    <i class="fas fa-info-circle"></i>
+                    1 Token = 0.5 Satoshi | Min. Withdraw: 1000 Tokens
+                </p>
+            </div>
+            <div class="footer-links">
+                <a href="{{ url_for('main.home') }}">Home</a>
+                <span class="footer-divider">•</span>
+                <a href="{{ url_for('auth.login') }}">Login</a>
+                <span class="footer-divider">•</span>
+                <a href="{{ url_for('auth.register') }}">Register</a>
+            </div>
+            <div class="footer-copy">
+                <p>&copy; 2025 {{ faucet_name }}. All rights reserved.</p>
+                <p class="footer-powered">Powered by <a href="https://faucetpay.io" target="_blank">FaucetPay</a></p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Google reCAPTCHA v3 -->
+    {% if recaptcha_site_key is defined and recaptcha_site_key %}
+    <script src="https://www.google.com/recaptcha/api.js?render={{ recaptcha_site_key }}"></script>
+    <script>
+        // reCAPTCHA v3 helper functions
+        const RECAPTCHA_SITE_KEY = '{{ recaptcha_site_key }}';
+        
+        function executeRecaptcha(action) {
+            return new Promise((resolve, reject) => {
+                grecaptcha.ready(function() {
+                    grecaptcha.execute(RECAPTCHA_SITE_KEY, {action: action})
+                        .then(function(token) {
+                            resolve(token);
+                        })
+                        .catch(function(error) {
+                            reject(error);
+                        });
+                });
+            });
+        }
+        
+        // Auto-fill reCAPTCHA token for forms with class 'recaptcha-form'
+        document.addEventListener('DOMContentLoaded', function() {
+            const forms = document.querySelectorAll('.recaptcha-form');
+            forms.forEach(function(form) {
+                form.addEventListener('submit', async function(e) {
+                    e.preventDefault();
+                    
+                    const submitBtn = form.querySelector('button[type="submit"]');
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.innerHTML = '<i class="fas fa-shield-halved fa-spin"></i> <span>Verifying...</span>';
+                    }
+                    
+                    try {
+                        const action = form.dataset.recaptchaAction || 'submit';
+                        const token = await executeRecaptcha(action);
+                        
+                        // Add token to hidden field
+                        let tokenInput = form.querySelector('input[name="g-recaptcha-response"]');
+                        if (!tokenInput) {
+                            tokenInput = document.createElement('input');
+                            tokenInput.type = 'hidden';
+                            tokenInput.name = 'g-recaptcha-response';
+                            form.appendChild(tokenInput);
+                        }
+                        tokenInput.value = token;
+                        
+                        // Submit the form
+                        form.submit();
+                    } catch (error) {
+                        console.error('reCAPTCHA error:', error);
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                            submitBtn.innerHTML = '<i class="fas fa-exclamation-triangle"></i> <span>Try Again</span>';
+                        }
+                        alert('Verification failed. Please try again.');
+                    }
+                });
+            });
+        });
+    </script>
+    {% endif %}
+
+    <!-- Custom Scripts -->
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

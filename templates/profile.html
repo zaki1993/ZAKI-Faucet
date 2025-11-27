@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+
+{% block title %}Profile - {{ faucet_name }}{% endblock %}
+
+{% block content %}
+<div class="profile-container">
+    <!-- Profile Header -->
+    <div class="profile-header">
+        <div class="profile-avatar">
+            <span>{{ current_user.username[0]|upper }}</span>
+        </div>
+        <div class="profile-info">
+            <h1>{{ current_user.username }}</h1>
+            <p class="profile-meta">
+                <i class="fas fa-calendar-alt"></i>
+                Member since {{ current_user.created_at.strftime('%B %d, %Y') }}
+            </p>
+        </div>
+    </div>
+
+    <div class="profile-grid">
+        <!-- Update Email Card -->
+        <div class="profile-card">
+            <div class="card-header">
+                <div class="card-icon">
+                    <i class="fas fa-envelope"></i>
+                </div>
+                <h2>FaucetPay Email</h2>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('auth.profile') }}" class="profile-form">
+                    <div class="form-group">
+                        <label for="email">
+                            <i class="fas fa-at"></i>
+                            <span>Email Address</span>
+                        </label>
+                        <input type="email" id="email" name="email" 
+                               value="{{ current_user.email }}" required
+                               placeholder="your-faucetpay@email.com">
+                        <small class="form-hint">This email receives all your FaucetPay payments</small>
+                    </div>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i>
+                        <span>Update Email</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Account Stats Card -->
+        <div class="profile-card">
+            <div class="card-header">
+                <div class="card-icon">
+                    <i class="fas fa-chart-line"></i>
+                </div>
+                <h2>Account Statistics</h2>
+            </div>
+            <div class="card-body">
+                <div class="stats-list">
+                    <div class="stat-row">
+                        <span class="stat-label">
+                            <i class="fas fa-user"></i>
+                            Username
+                        </span>
+                        <span class="stat-value">{{ current_user.username }}</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">
+                            <i class="fas fa-envelope"></i>
+                            FaucetPay Email
+                        </span>
+                        <span class="stat-value truncate">{{ current_user.email }}</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">
+                            <i class="fas fa-exchange-alt"></i>
+                            Token Rate
+                        </span>
+                        <span class="stat-value">1 token = {{ token_rate }} satoshi</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">
+                            <i class="fas fa-unlock"></i>
+                            Min. Withdraw
+                        </span>
+                        <span class="stat-value">{{ "{:,}".format(min_withdraw) }} tokens</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">
+                            <i class="fas fa-check-circle"></i>
+                            Account Status
+                        </span>
+                        <span class="stat-value status-active">
+                            <i class="fas fa-circle"></i>
+                            Active
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- All Balances Card -->
+        <div class="profile-card full-width">
+            <div class="card-header">
+                <div class="card-icon">
+                    <i class="fas fa-wallet"></i>
+                </div>
+                <h2>Your Token Balances</h2>
+            </div>
+            <div class="card-body">
+                <div class="balances-grid">
+                    {% for code, bal in balances.items() %}
+                    <div class="balance-card-mini" style="--accent: {{ currencies[code].color }}; --gradient: {{ currencies[code].gradient }}">
+                        <div class="balance-card-icon">
+                            <i class="{{ currencies[code].icon }}"></i>
+                        </div>
+                        <div class="balance-card-info">
+                            <span class="balance-card-name">{{ currencies[code].name }}</span>
+                            <span class="balance-card-code">{{ code }}</span>
+                        </div>
+                        <div class="balance-card-amount">
+                            <span class="amount">{{ "{:,}".format(bal) }}</span>
+                            <span class="unit">tokens</span>
+                            {% if bal >= min_withdraw %}
+                            <span class="withdraw-ready"><i class="fas fa-check"></i> Ready</span>
+                            {% endif %}
+                        </div>
+                        <a href="{{ url_for('main.dashboard', currency=code) }}" class="balance-card-action">
+                            <i class="fas fa-arrow-right"></i>
+                        </a>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="quick-actions">
+        <h3>Quick Actions</h3>
+        <div class="actions-grid">
+            <a href="{{ url_for('main.dashboard') }}" class="action-card">
+                <i class="fas fa-tachometer-alt"></i>
+                <span>Dashboard</span>
+            </a>
+            <a href="{{ url_for('main.faucet', currency='BTC') }}" class="action-card">
+                <i class="fab fa-bitcoin"></i>
+                <span>Claim BTC</span>
+            </a>
+            <a href="{{ url_for('main.faucet', currency='ETH') }}" class="action-card">
+                <i class="fab fa-ethereum"></i>
+                <span>Claim ETH</span>
+            </a>
+            <a href="{{ url_for('main.home') }}" class="action-card">
+                <i class="fas fa-home"></i>
+                <span>Home</span>
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}
