@@ -1,7 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 db = SQLAlchemy()
 
@@ -16,8 +16,12 @@ class User(UserMixin, db.Model):
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     is_active = db.Column(db.Boolean, default=True)
     
+    # Leveling System
+    experience_points = db.Column(db.BigInteger, default=0, nullable=False)
+    level = db.Column(db.Integer, default=1, nullable=False, index=True)
+    
     # Relationships
-    balances = db.relationship('UserBalance', backref='user', lazy='dynamic', cascade='all, delete-orphan')
+    balance = db.relationship('UserBalance', backref='user', uselist=False, cascade='all, delete-orphan')
     claims = db.relationship('Claim', backref='user', lazy='dynamic', cascade='all, delete-orphan')
     last_claims = db.relationship('LastClaim', backref='user', lazy='dynamic', cascade='all, delete-orphan')
     
@@ -27,25 +31,25 @@ class User(UserMixin, db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
     
-    def get_token_balance(self, currency):
-        """Get user TOKEN balance for a specific currency"""
-        balance = UserBalance.query.filter_by(user_id=self.id, currency=currency).first()
+    def get_token_balance(self):
+        """Get user global TOKEN balance"""
+        balance = UserBalance.query.filter_by(user_id=self.id).first()
         return balance.tokens if balance else 0
     
-    def add_tokens(self, currency, tokens):
-        """Add TOKENS to user balance for a specific currency"""
-        balance = UserBalance.query.filter_by(user_id=self.id, currency=currency).first()
+    def add_tokens(self, tokens):
+        """Add TOKENS to user global balance"""
+        balance = UserBalance.query.filter_by(user_id=self.id).first()
         if balance:
             balance.tokens += tokens
         else:
-            balance = UserBalance(user_id=self.id, currency=currency, tokens=tokens)
+            balance = UserBalance(user_id=self.id, tokens=tokens)
             db.session.add(balance)
         db.session.commit()
         return balance.tokens
     
-    def subtract_tokens(self, currency, tokens):
-        """Subtract TOKENS from user balance for a specific currency"""
-        balance = UserBalance.query.filter_by(user_id=self.id, currency=currency).first()
+    def subtract_tokens(self, tokens):
+        """Subtract TOKENS from user global balance"""
+        balance = UserBalance.query.filter_by(user_id=self.id).first()
         if balance and balance.tokens >= tokens:
             balance.tokens -= tokens
             db.session.commit()
@@ -60,7 +64,7 @@ class User(UserMixin, db.Model):
         return sum(claim.tokens for claim in query.all())
     
     def can_claim(self, currency):
-        """Check if user can claim (cooldown check)"""
+        """Check if user can claim (cooldown check with level bonuses)"""
         from config import Config
         last_claim = LastClaim.query.filter_by(user_id=self.id, currency=currency).first()
         if not last_claim:
@@ -74,7 +78,10 @@ class User(UserMixin, db.Model):
             last_claim_time = last_claim_time.replace(tzinfo=timezone.utc)
         
         time_diff = (now - last_claim_time).total_seconds() if last_claim_time else 999999
-        cooldown_seconds = Config.CLAIM_COOLDOWN_MINUTES * 60
+        
+        # Get effective cooldown with level bonuses
+        effective_cooldown_minutes = self.get_effective_cooldown(Config.CLAIM_COOLDOWN_MINUTES)
+        cooldown_seconds = effective_cooldown_minutes * 60
         
         if time_diff >= cooldown_seconds:
             return True, 0
@@ -92,6 +99,76 @@ class User(UserMixin, db.Model):
             db.session.add(last_claim)
         db.session.commit()
     
+    def add_experience(self, xp_amount):
+        """Add experience points and check for level up"""
+        self.experience_points += xp_amount
+        old_level = self.level
+        
+        # Calculate new level based on XP
+        new_level = self.calculate_level_from_xp(self.experience_points)
+        
+        if new_level > self.level:
+            self.level = new_level
+            level_up = True
+            new_level_num = new_level
+        else:
+            level_up = False
+            new_level_num = None
+        
+        db.session.commit()
+        return level_up, new_level_num, old_level
+    
+    @staticmethod
+    def calculate_level_from_xp(xp):
+        """Calculate level from total XP using exponential formula"""
+        # Formula: XP required = 100 * level^1.5
+        # Reverse: level = (XP / 100)^(2/3)
+        if xp <= 0:
+            return 1
+        
+        level = int((xp / 100) ** (2/3)) + 1
+        return min(level, 100)  # Cap at level 100
+    
+    @staticmethod
+    def get_xp_for_level(level):
+        """Get XP required to reach a specific level"""
+        if level <= 1:
+            return 0
+        # Formula: XP = 100 * (level - 1)^1.5
+        return int(100 * ((level - 1) ** 1.5))
+    
+    def get_xp_progress(self):
+        """Get XP progress for current level"""
+        current_level_xp = self.get_xp_for_level(self.level)
+        next_level_xp = self.get_xp_for_level(self.level + 1)
+        xp_in_level = self.experience_points - current_level_xp
+        xp_needed = next_level_xp - current_level_xp
+        
+        if xp_needed == 0:
+            return 100, 0, 0
+        
+        progress = (xp_in_level / xp_needed) * 100
+        return min(progress, 100), xp_in_level, xp_needed
+    
+    def get_level_bonuses(self):
+        """Get bonuses for current level"""
+        from config import Config
+        level_config = Config.get_level_bonuses_for_level(self.level)
+        
+        return {
+            'cooldown_reduction': level_config.get('cooldown_reduction', 0),  # Percentage
+            'token_multiplier': level_config.get('token_multiplier', 1.0),  # Multiplier
+            'instant_pay_bonus': level_config.get('instant_pay_bonus', 0),  # Percentage
+            'withdrawal_reduction': level_config.get('withdrawal_reduction', 0),  # Percentage
+        }
+    
+    def get_effective_cooldown(self, base_cooldown_minutes):
+        """Get effective cooldown with level bonuses"""
+        bonuses = self.get_level_bonuses()
+        reduction = bonuses['cooldown_reduction']
+        effective = base_cooldown_minutes * (1 - reduction / 100)
+        return max(1, int(effective))  # Minimum 1 minute
+    
     def __repr__(self):
         return f'<User {self.username}>'
 
@@ -100,21 +177,16 @@ class UserBalance(db.Model):
     __tablename__ = 'user_balances'
     
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    currency = db.Column(db.String(10), nullable=False)
-    tokens = db.Column(db.BigInteger, default=0)  # Internal tokens (1 token = 0.5 satoshi)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True)
+    tokens = db.Column(db.BigInteger, default=0)  # Global tokens (can be converted to any currency)
     
-    __table_args__ = (
-        db.UniqueConstraint('user_id', 'currency', name='unique_user_currency'),
-    )
-    
-    def get_crypto_amount(self):
-        """Convert tokens to actual crypto amount"""
-        from config import Config
-        return int(self.tokens * Config.TOKEN_TO_CRYPTO_RATE)
+    def get_crypto_amount(self, currency):
+        """Convert tokens to actual crypto amount using currency-specific rate from database"""
+        token_rate = CryptoRate.get_rate(currency)
+        return int(self.tokens * token_rate)
     
     def __repr__(self):
-        return f'<UserBalance {self.user_id}:{self.currency}={self.tokens} tokens>'
+        return f'<UserBalance {self.user_id}: {self.tokens} tokens>'
 
 
 class LastClaim(db.Model):
@@ -387,5 +459,166 @@ class ClaimAttempt(db.Model):
         ).count()
 
 
-# Import timedelta for models
-from datetime import timedelta
+
+
+class CryptoRate(db.Model):
+    """Store current cryptocurrency exchange rates and token conversion rates"""
+    __tablename__ = 'crypto_rates'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    currency = db.Column(db.String(10), unique=True, nullable=False, index=True)
+    usd_price = db.Column(db.Float, nullable=False)  # Price in USD
+    btc_price = db.Column(db.Float, nullable=True)  # Price in BTC (for normalization)
+    token_rate = db.Column(db.Float, nullable=False)  # 1 token = X crypto units
+    last_updated = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    
+    @staticmethod
+    def get_rate(currency):
+        """Get current token rate for a currency, using database rates if available, else config"""
+        # Try database first (updated daily with real market rates)
+        rate = CryptoRate.query.filter_by(currency=currency).first()
+        if rate:
+            return rate.token_rate
+        
+        # Fallback to config default
+        from config import Config
+        if currency in Config.SUPPORTED_CURRENCIES:
+            return Config.SUPPORTED_CURRENCIES[currency].get('token_rate', 1.0)
+        return 1.0
+    
+    @staticmethod
+    def update_all_rates():
+        """Update all currency rates from CoinGecko API"""
+        from config import Config
+        import requests
+        
+        # CoinGecko API mapping (their IDs to our currency codes)
+        coin_ids = {
+            'BTC': 'bitcoin',
+            'ETH': 'ethereum',
+            'LTC': 'litecoin',
+            'DOGE': 'dogecoin',
+            'BCH': 'bitcoin-cash',
+            'DASH': 'dash',
+            'DGB': 'digibyte',
+            'TRX': 'tron',
+            'FEY': 'feyorra',
+            'ZEC': 'zcash',
+            'SOL': 'solana',
+            'MATIC': 'matic-network',
+            'BNB': 'binancecoin',
+            'USDT': 'tether',
+            'TON': 'the-open-network',
+            'XMR': 'monero'
+        }
+        
+        try:
+            # Fetch prices from CoinGecko (free, no API key needed)
+            ids = ','.join(coin_ids.values())
+            url = f'https://api.coingecko.com/api/v3/simple/price'
+            params = {
+                'ids': ids,
+                'vs_currencies': 'usd,btc'
+            }
+            
+            response = requests.get(url, params=params, timeout=30)
+            response.raise_for_status()
+            data = response.json()
+            
+            # Get BTC price for normalization
+            btc_usd_price = data.get('bitcoin', {}).get('usd', 0)
+            if btc_usd_price == 0:
+                return False, "Could not fetch BTC price"
+            
+            updated_count = 0
+            for currency, coin_id in coin_ids.items():
+                if coin_id not in data:
+                    continue
+                
+                coin_data = data[coin_id]
+                usd_price = coin_data.get('usd', 0)
+                btc_price = coin_data.get('btc', 0)
+                
+                if usd_price == 0:
+                    continue
+                
+                # Calculate token rate to maintain EXACT equal USD value per token
+                # Strategy: 1 token = fixed USD value across ALL currencies
+                # Base: BTC = 0.5 satoshi per token
+                # Calculate USD value of 1 BTC token, then match that exact value for all other currencies
+                
+                base_token_rate = 0.5  # BTC base rate: 1 token = 0.5 satoshi
+                
+                # Calculate USD value of 1 token (based on BTC)
+                # 1 BTC = 100,000,000 satoshis
+                # 1 token = 0.5 satoshi = 0.5 / 100,000,000 BTC
+                token_value_usd = (base_token_rate / 100_000_000) * btc_usd_price
+                
+                if currency == 'BTC':
+                    token_rate = base_token_rate
+                else:
+                    # Calculate how many coin units equal the EXACT same USD value
+                    if usd_price > 0:
+                        # Define units per coin for each currency
+                        units_per_coin = {
+                            'BTC': 100_000_000,  # satoshis
+                            'ETH': 1_000_000_000,  # gwei
+                            'LTC': 100_000_000,  # litoshis
+                            'DOGE': 100_000_000,  # satoshis
+                            'BCH': 100_000_000,  # satoshis
+                            'DASH': 100_000_000,  # duffs
+                            'DGB': 100_000_000,  # satoshis
+                            'TRX': 1_000_000,  # sun (1 TRX = 1M sun)
+                            'ZEC': 100_000_000,  # zatoshi
+                            'SOL': 1_000_000_000,  # lamports
+                            'MATIC': 1_000_000_000_000_000_000,  # wei (18 decimals)
+                            'BNB': 1_000_000_000_000_000_000,  # jager (18 decimals)
+                            'USDT': 100,  # cents (1 USDT = 100 cents)
+                            'TON': 1_000_000_000,  # nanoton
+                            'XMR': 1_000_000_000_000,  # piconero (12 decimals)
+                            'FEY': 1_000_000_000_000_000_000,  # fey (18 decimals)
+                        }
+                        
+                        units = units_per_coin.get(currency, 100_000_000)  # Default to 100M
+                        
+                        # Calculate: how many coin units = token_value_usd
+                        # Formula: coin_units = (token_value_usd / coin_price_usd) * units_per_coin
+                        # This ensures 1 token = same USD value in all currencies
+                        coin_units_per_token = (token_value_usd / usd_price) * units
+                        
+                        # Don't cap - use exact calculated value to maintain equal USD value
+                        # Only apply minimum to avoid zero or negative values
+                        token_rate = max(0.0001, coin_units_per_token)
+                    else:
+                        # Fallback if price is 0
+                        token_rate = base_token_rate
+                
+                # Update or create rate record
+                rate = CryptoRate.query.filter_by(currency=currency).first()
+                if rate:
+                    rate.usd_price = usd_price
+                    rate.btc_price = btc_price
+                    rate.token_rate = token_rate
+                    rate.last_updated = datetime.now(timezone.utc)
+                else:
+                    rate = CryptoRate(
+                        currency=currency,
+                        usd_price=usd_price,
+                        btc_price=btc_price,
+                        token_rate=token_rate
+                    )
+                    db.session.add(rate)
+                
+                updated_count += 1
+            
+            db.session.commit()
+            return True, f"Updated {updated_count} currency rates"
+            
+        except requests.exceptions.RequestException as e:
+            return False, f"API request failed: {str(e)}"
+        except Exception as e:
+            db.session.rollback()
+            return False, f"Error updating rates: {str(e)}"
+    
+    def __repr__(self):
+        return f'<CryptoRate {self.currency}: {self.token_rate} tokens per unit, updated {self.last_updated}>'

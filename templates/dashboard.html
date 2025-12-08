@@ -16,6 +16,48 @@
         </div>
     </div>
 
+    <!-- Level Display -->
+    <div class="level-card">
+        <div class="level-info">
+            <div class="level-badge">
+                <i class="fas fa-star"></i>
+                <span class="level-number">Level {{ user_level }}</span>
+            </div>
+            <div class="xp-progress-container">
+                <div class="xp-info">
+                    <span class="xp-current">{{ "{:,}".format(xp_in_level) }}</span>
+                    <span class="xp-separator">/</span>
+                    <span class="xp-needed">{{ "{:,}".format(xp_needed) }} XP</span>
+                </div>
+                <div class="xp-progress-bar">
+                    <div class="xp-progress-fill" style="width: {{ xp_progress }}%"></div>
+                </div>
+                <div class="xp-total">
+                    <i class="fas fa-trophy"></i>
+                    <span>Total: {{ "{:,}".format(user_xp) }} XP</span>
+                </div>
+            </div>
+        </div>
+        <div class="level-bonuses">
+            <div class="bonus-item" title="Cooldown Reduction">
+                <i class="fas fa-clock"></i>
+                <span>-{{ level_bonuses.cooldown_reduction }}%</span>
+            </div>
+            <div class="bonus-item" title="Token Multiplier">
+                <i class="fas fa-times-circle"></i>
+                <span>{{ "%.0f"|format((level_bonuses.token_multiplier - 1) * 100) }}%</span>
+            </div>
+            <div class="bonus-item" title="Instant Pay Bonus">
+                <i class="fas fa-bolt"></i>
+                <span>+{{ level_bonuses.instant_pay_bonus }}%</span>
+            </div>
+            <div class="bonus-item" title="Withdrawal Reduction">
+                <i class="fas fa-unlock"></i>
+                <span>-{{ level_bonuses.withdrawal_reduction }}%</span>
+            </div>
+        </div>
+    </div>
+
     <!-- Currency Selector -->
     <div class="currency-tabs-wrapper">
         <div class="currency-tabs">
@@ -36,9 +78,9 @@
         <div class="dash-card balance-card" style="--accent: {{ currencies[currency].color }}; --gradient: {{ currencies[currency].gradient }}">
             <div class="card-header">
                 <div class="card-icon">
-                    <i class="{{ currencies[currency].icon }}"></i>
+                    <i class="fas fa-coins"></i>
                 </div>
-                <span class="card-title">Your {{ currencies[currency].name }} Balance</span>
+                <span class="card-title">Your Global Token Balance</span>
             </div>
             <div class="balance-display">
                 <div class="balance-tokens">
@@ -46,18 +88,34 @@
                     <span class="balance-unit">tokens</span>
                 </div>
                 <div class="balance-crypto">
-                    <span class="crypto-equiv">≈ {{ "{:,}".format(crypto_balance) }} {{ currencies[currency].unit }}</span>
+                    <span class="crypto-equiv">≈ {{ "{:,}".format(crypto_balance) }} {{ currencies[currency].unit }} ({{ currency }})</span>
                 </div>
             </div>
             <div class="balance-info">
-                <span class="rate-info"><i class="fas fa-exchange-alt"></i> 1 token = {{ token_rate }} {{ currencies[currency].unit }}</span>
+                <span class="rate-info"><i class="fas fa-exchange-alt"></i> 1 token = {{ token_rate }} {{ currencies[currency].unit }} ({{ currency }})</span>
             </div>
             
             {% if token_balance >= min_withdraw %}
-            <form action="{{ url_for('main.withdraw', currency=currency) }}" method="POST" class="withdraw-form">
+            <form action="{{ url_for('main.withdraw') }}" method="POST" class="withdraw-form">
+                <div class="withdraw-currency-selector">
+                    <label for="withdraw_currency">
+                        <i class="fas fa-coins"></i>
+                        <span>Withdraw to:</span>
+                    </label>
+                    <select name="currency" id="withdraw_currency" class="currency-select" required>
+                        {% for code, curr in currencies.items() %}
+                        <option value="{{ code }}" {% if code == currency %}selected{% endif %} 
+                                data-rate="{{ currency_rates[code] }}" 
+                                data-amount="{{ currency_crypto_amounts[code] }}"
+                                data-unit="{{ curr.unit }}">
+                            {{ code }} - {{ "{:,}".format(currency_crypto_amounts[code]) }} {{ curr.unit }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
                 <button type="submit" class="btn btn-success btn-full">
                     <i class="fas fa-paper-plane"></i>
-                    <span>Withdraw {{ "{:,}".format(token_balance) }} Tokens to FaucetPay</span>
+                    <span>Withdraw {{ "{:,}".format(token_balance) }} Tokens</span>
                 </button>
             </form>
             {% else %}
@@ -180,16 +238,16 @@
             {% endif %}
         </div>
 
-        <!-- All Balances -->
+        <!-- Currency Conversion Rates -->
         <div class="dash-card balances-overview">
             <div class="card-header">
                 <div class="card-icon">
-                    <i class="fas fa-wallet"></i>
+                    <i class="fas fa-exchange-alt"></i>
                 </div>
-                <span class="card-title">All Token Balances</span>
+                <span class="card-title">Withdrawal Rates</span>
             </div>
             <div class="balances-list">
-                {% for code, bal in all_balances.items() %}
+                {% for code, curr in currencies.items() %}
                 <a href="{{ url_for('main.dashboard', currency=code) }}" 
                    class="balance-item {% if currency == code %}active{% endif %}" 
                    style="--accent: {{ currencies[code].color }}">
@@ -198,8 +256,11 @@
                         <span class="balance-item-name">{{ code }}</span>
                     </div>
                     <div class="balance-item-right">
-                        <span class="balance-item-amount">{{ "{:,}".format(bal) }}</span>
-                        <span class="balance-item-unit">tokens</span>
+                        <div class="balance-row">
+                            <span class="balance-item-amount">{{ "{:,}".format(currency_crypto_amounts[code]) }}</span>
+                            <span class="balance-item-unit">{{ curr.unit }}</span>
+                        </div>
+                        <span class="rate-info-small">1 token = {{ currency_rates[code] }} {{ curr.unit }}</span>
                     </div>
                 </a>
                 {% endfor %}

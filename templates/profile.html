@@ -74,9 +74,9 @@
                     <div class="stat-row">
                         <span class="stat-label">
                             <i class="fas fa-exchange-alt"></i>
-                            Token Rate
+                            Token Rates
                         </span>
-                        <span class="stat-value">1 token = {{ token_rate }} satoshi</span>
+                        <span class="stat-value">Varies by currency</span>
                     </div>
                     <div class="stat-row">
                         <span class="stat-label">
@@ -99,17 +99,31 @@
             </div>
         </div>
 
-        <!-- All Balances Card -->
+        <!-- Global Balance Card -->
         <div class="profile-card full-width">
             <div class="card-header">
                 <div class="card-icon">
                     <i class="fas fa-wallet"></i>
                 </div>
-                <h2>Your Token Balances</h2>
+                <h2>Your Global Token Balance</h2>
             </div>
             <div class="card-body">
+                <div class="global-balance-display">
+                    <div class="global-balance-main">
+                        <span class="global-balance-amount">{{ "{:,}".format(global_balance) }}</span>
+                        <span class="global-balance-unit">tokens</span>
+                    </div>
+                    <p class="global-balance-desc">Your tokens can be withdrawn to any supported currency at current exchange rates.</p>
+                    {% if global_balance >= min_withdraw %}
+                    <span class="withdraw-ready-large"><i class="fas fa-check-circle"></i> Ready to Withdraw</span>
+                    {% else %}
+                    <span class="withdraw-pending">Need {{ "{:,}".format(min_withdraw - global_balance) }} more tokens to withdraw</span>
+                    {% endif %}
+                </div>
+                
                 <div class="balances-grid">
-                    {% for code, bal in balances.items() %}
+                    <h3 style="margin: 20px 0 10px 0; font-size: 1.1em; color: var(--text-secondary);">Withdrawal Rates</h3>
+                    {% for code, curr in currencies.items() %}
                     <div class="balance-card-mini" style="--accent: {{ currencies[code].color }}; --gradient: {{ currencies[code].gradient }}">
                         <div class="balance-card-icon">
                             <i class="{{ currencies[code].icon }}"></i>
@@ -119,11 +133,9 @@
                             <span class="balance-card-code">{{ code }}</span>
                         </div>
                         <div class="balance-card-amount">
-                            <span class="amount">{{ "{:,}".format(bal) }}</span>
-                            <span class="unit">tokens</span>
-                            {% if bal >= min_withdraw %}
-                            <span class="withdraw-ready"><i class="fas fa-check"></i> Ready</span>
-                            {% endif %}
+                            <span class="amount">{{ "{:,}".format((global_balance * token_rates[code])|int) }}</span>
+                            <span class="unit">{{ curr.unit }}</span>
+                            <span class="rate-info">1 token = {{ token_rates[code] }} {{ curr.unit }}</span>
                         </div>
                         <a href="{{ url_for('main.dashboard', currency=code) }}" class="balance-card-action">
                             <i class="fas fa-arrow-right"></i>

@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, session
 from flask_login import login_user, logout_user, login_required, current_user
-from models import db, User, Claim, UserBalance, FaucetStats, Withdrawal, IPRateLimit, IPBan, SuspiciousActivity, ClaimAttempt
+from models import db, User, Claim, UserBalance, FaucetStats, Withdrawal, IPRateLimit, IPBan, SuspiciousActivity, ClaimAttempt, CryptoRate
 from config import Config
 from datetime import datetime, timezone, timedelta
 import random
@@ -42,9 +42,15 @@ def generate_weighted_random(min_val, max_val):
             return min_val + i
     return min_val
 
-def tokens_to_crypto(tokens):
-    """Convert tokens to crypto amount"""
-    return int(tokens * Config.TOKEN_TO_CRYPTO_RATE)
+def tokens_to_crypto(tokens, currency='BTC'):
+    """Convert tokens to crypto amount using currency-specific rate from database or config"""
+    if currency not in Config.SUPPORTED_CURRENCIES:
+        currency = 'BTC'  # Default fallback
+    
+    # Try to get rate from database first (updated daily)
+    token_rate = CryptoRate.get_rate(currency)
+    
+    return int(tokens * token_rate)
 
 def send_to_faucetpay(email, amount, currency):
     """Send payment via FaucetPay API"""
@@ -123,14 +129,44 @@ def verify_recaptcha(recaptcha_response):
             action = result.get('action', 'unknown')
             
             if score >= Config.RECAPTCHA_SCORE_THRESHOLD:
-                return True, score, f"Verified (score: {score}, action: {action})"
+                return True, score, f"Verified (score: {score:.2f}, action: {action})"
             else:
-                return False, score, f"Low score: {score} (threshold: {Config.RECAPTCHA_SCORE_THRESHOLD})"
+                # More lenient for login/register - lower threshold
+                if score >= 0.3:  # Very lenient threshold for auth
+                    return True, score, f"Verified (score: {score:.2f}, action: {action})"
+                return False, score, f"Low score: {score:.2f} (threshold: {Config.RECAPTCHA_SCORE_THRESHOLD})"
         else:
             errors = result.get('error-codes', ['unknown-error'])
-            return False, 0.0, f"Verification failed: {', '.join(errors)}"
+            error_msg = ', '.join(errors)
             
+            # Log detailed error for debugging (especially on server)
+            import logging
+            logging.warning(f"reCAPTCHA verification failed: {error_msg} | IP: {get_client_ip()} | Response: {result}")
+            
+            # Provide user-friendly error messages
+            if 'invalid-input-secret' in errors or 'missing-input-secret' in errors:
+                return False, 0.0, "reCAPTCHA configuration error. Please contact administrator."
+            elif 'invalid-input-response' in errors or 'missing-input-response' in errors:
+                return False, 0.0, "reCAPTCHA token expired. Please try again."
+            elif 'timeout-or-duplicate' in errors:
+                return False, 0.0, "reCAPTCHA token expired. Please try again."
+            elif 'invalid-keys' in errors:
+                return False, 0.0, "reCAPTCHA keys are invalid. Please check configuration."
+            elif 'bad-request' in errors:
+                return False, 0.0, "reCAPTCHA request error. Please try again."
+            else:
+                # Return detailed error for debugging
+                return False, 0.0, f"Verification failed: {error_msg}"
+            
+    except requests.exceptions.Timeout:
+        return False, 0.0, "Verification timeout. Please try again."
+    except requests.exceptions.RequestException as e:
+        import logging
+        logging.error(f"reCAPTCHA network error: {str(e)} | IP: {get_client_ip()}")
+        return False, 0.0, f"Network error during verification: {str(e)}"
     except Exception as e:
+        import logging
+        logging.error(f"reCAPTCHA unexpected error: {str(e)} | IP: {get_client_ip()}")
         return False, 0.0, f"Verification error: {str(e)}"
 
 def check_honeypot(form_data):
@@ -316,7 +352,8 @@ def register():
         recaptcha_ok, score, message = verify_recaptcha(recaptcha_response)
         if not recaptcha_ok:
             SuspiciousActivity.log_activity(ip, 'registration_recaptcha', message, None, score)
-            flash('Human verification failed. Please try again.', 'error')
+            # Show more specific error message
+            flash(f'Verification failed: {message}', 'error')
             return render_template('register.html', currencies=Config.SUPPORTED_CURRENCIES,
                                  recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
         
@@ -392,7 +429,8 @@ def login():
         recaptcha_ok, score, message = verify_recaptcha(recaptcha_response)
         if not recaptcha_ok:
             SuspiciousActivity.log_activity(ip, 'login_recaptcha', message, None, score)
-            flash('Human verification failed. Please try again.', 'error')
+            # Show more specific error message
+            flash(f'Verification failed: {message}', 'error')
             return render_template('login.html', currencies=Config.SUPPORTED_CURRENCIES,
                                  recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
         
@@ -440,15 +478,16 @@ def profile():
         
         return redirect(url_for('auth.profile'))
     
-    balances = {}
-    for currency in Config.SUPPORTED_CURRENCIES:
-        balances[currency] = current_user.get_token_balance(currency)
+    global_balance = current_user.get_token_balance()
+    token_rates = {}
+    for curr in Config.SUPPORTED_CURRENCIES:
+        token_rates[curr] = CryptoRate.get_rate(curr)
     
     return render_template('profile.html', 
-                         balances=balances,
+                         global_balance=global_balance,
                          currencies=Config.SUPPORTED_CURRENCIES,
                          min_withdraw=Config.MIN_WITHDRAW_TOKENS,
-                         token_rate=Config.TOKEN_TO_CRYPTO_RATE)
+                         token_rates=token_rates)
 
 # ===========================================
 # MAIN ROUTES
@@ -464,6 +503,9 @@ def home():
     stats = FaucetStats.get_or_create(currency)
     days_running = get_faucet_days_running()
     
+    # Get currency-specific token rate from database or config
+    token_rate = CryptoRate.get_rate(currency)
+    
     return render_template('home.html',
                          currency=currency,
                          currencies=Config.SUPPORTED_CURRENCIES,
@@ -472,7 +514,7 @@ def home():
                          total_crypto=stats.total_crypto_sent,
                          total_claims=stats.total_claims,
                          days_running=days_running,
-                         token_rate=Config.TOKEN_TO_CRYPTO_RATE,
+                         token_rate=token_rate,
                          recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
 
 @main.route('/dashboard')
@@ -482,32 +524,57 @@ def dashboard():
     if currency not in Config.SUPPORTED_CURRENCIES:
         currency = 'BTC'
     
-    token_balance = current_user.get_token_balance(currency)
-    crypto_balance = tokens_to_crypto(token_balance)
+    # Global token balance
+    token_balance = current_user.get_token_balance()
+    crypto_balance = tokens_to_crypto(token_balance, currency)
     can_claim, cooldown_remaining = current_user.can_claim(currency)
     recent_claims = get_recent_claims(currency)
     
-    all_balances = {}
-    for curr in Config.SUPPORTED_CURRENCIES:
-        all_balances[curr] = current_user.get_token_balance(curr)
-    
     form_token = generate_form_token()
+    
+    # Get currency-specific token rate from database or config
+    token_rate = CryptoRate.get_rate(currency)
+    
+    # Get all currency rates for withdrawal selection
+    currency_rates = {}
+    currency_crypto_amounts = {}
+    for curr in Config.SUPPORTED_CURRENCIES:
+        currency_rates[curr] = CryptoRate.get_rate(curr)
+        currency_crypto_amounts[curr] = tokens_to_crypto(token_balance, curr)
+    
+    # Get level info
+    xp_progress, xp_in_level, xp_needed = current_user.get_xp_progress()
+    bonuses = current_user.get_level_bonuses()
+    effective_cooldown = current_user.get_effective_cooldown(Config.CLAIM_COOLDOWN_MINUTES)
+    
+    # Calculate effective minimum withdrawal with level bonus
+    withdrawal_reduction = bonuses['withdrawal_reduction']
+    effective_min_withdraw = int(Config.MIN_WITHDRAW_TOKENS * (1 - withdrawal_reduction / 100))
+    effective_min_withdraw = max(100, effective_min_withdraw)  # Minimum 100 tokens
     
     return render_template('dashboard.html',
                          currency=currency,
                          currencies=Config.SUPPORTED_CURRENCIES,
                          token_balance=token_balance,
                          crypto_balance=crypto_balance,
+                         currency_rates=currency_rates,
+                         currency_crypto_amounts=currency_crypto_amounts,
                          can_claim=can_claim,
                          cooldown_remaining=cooldown_remaining,
-                         cooldown_total=Config.CLAIM_COOLDOWN_MINUTES * 60,
+                         cooldown_total=effective_cooldown * 60,
                          recent_claims=recent_claims,
-                         all_balances=all_balances,
-                         min_withdraw=Config.MIN_WITHDRAW_TOKENS,
-                         token_rate=Config.TOKEN_TO_CRYPTO_RATE,
+                         min_withdraw=effective_min_withdraw,
+                         base_min_withdraw=Config.MIN_WITHDRAW_TOKENS,
+                         token_rate=token_rate,
                          form_token=form_token,
-                         instant_percentage=Config.INSTANT_PAY_PERCENTAGE,
-                         recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
+                         instant_percentage=Config.INSTANT_PAY_PERCENTAGE + bonuses['instant_pay_bonus'],
+                         recaptcha_site_key=Config.RECAPTCHA_SITE_KEY,
+                         user_level=current_user.level,
+                         user_xp=current_user.experience_points,
+                         xp_progress=xp_progress,
+                         xp_in_level=xp_in_level,
+                         xp_needed=xp_needed,
+                         level_bonuses=bonuses)
 
 @main.route('/claim/<currency>', methods=['POST'])
 @login_required
@@ -567,10 +634,19 @@ def claim(currency):
     
     currency_config = Config.SUPPORTED_CURRENCIES[currency]
     
+    # Get level bonuses
+    bonuses = current_user.get_level_bonuses()
+    token_multiplier = bonuses['token_multiplier']
+    instant_pay_bonus = bonuses['instant_pay_bonus']
+    
     if claim_type == 'instant':
         tokens = random.randint(Config.MIN_INSTANT_TOKENS, Config.MAX_INSTANT_TOKENS)
-        crypto_amount = tokens_to_crypto(tokens)
-        payout_amount = int(crypto_amount * Config.INSTANT_PAY_PERCENTAGE / 100)
+        # Apply token multiplier from level
+        tokens = int(tokens * token_multiplier)
+        crypto_amount = tokens_to_crypto(tokens, currency)
+        # Apply instant pay bonus
+        instant_percentage = Config.INSTANT_PAY_PERCENTAGE + instant_pay_bonus
+        payout_amount = int(crypto_amount * instant_percentage / 100)
         if payout_amount < 1:
             payout_amount = 1
         
@@ -591,16 +667,24 @@ def claim(currency):
             FaucetStats.add_claim(currency, tokens, payout_amount)
             current_user.update_last_claim(currency)
             
+            # Award XP for claim
+            level_up, new_level, old_level = current_user.add_experience(Config.XP_PER_CLAIM)
+            
             # Update attempt as successful
             attempt.success = True
             db.session.commit()
             
-            flash(f'Instant claim successful! {tokens} tokens ({payout_amount} {currency_config["unit"]}) sent to FaucetPay!', 'success')
+            if level_up:
+                flash(f'🎉 LEVEL UP! You reached Level {new_level}! Instant claim successful! {tokens} tokens ({payout_amount} {currency_config["unit"]}) sent to FaucetPay!', 'success')
+            else:
+                flash(f'Instant claim successful! {tokens} tokens ({payout_amount} {currency_config["unit"]}) sent to FaucetPay! +{Config.XP_PER_CLAIM} XP', 'success')
         else:
             flash(f'FaucetPay error: {result}', 'error')
     else:
         tokens = generate_weighted_random(Config.MIN_COLLECT_TOKENS, Config.MAX_COLLECT_TOKENS)
-        new_balance = current_user.add_tokens(currency, tokens)
+        # Apply token multiplier from level
+        tokens = int(tokens * token_multiplier)
+        new_balance = current_user.add_tokens(tokens)
         
         claim_record = Claim(
             user_id=current_user.id,
@@ -616,30 +700,43 @@ def claim(currency):
         FaucetStats.add_claim(currency, tokens, 0)
         current_user.update_last_claim(currency)
         
+        # Award XP for claim
+        level_up, new_level, old_level = current_user.add_experience(Config.XP_PER_CLAIM)
+        
         # Update attempt as successful
         attempt.success = True
         db.session.commit()
         
-        crypto_equivalent = tokens_to_crypto(tokens)
-        flash(f'Collected {tokens} tokens ({crypto_equivalent} {currency_config["unit"]})! Balance: {new_balance} tokens', 'success')
+        crypto_equivalent = tokens_to_crypto(tokens, currency)
+        if level_up:
+            flash(f'🎉 LEVEL UP! You reached Level {new_level}! Collected {tokens} tokens ({crypto_equivalent} {currency_config["unit"]})! Global Balance: {new_balance} tokens', 'success')
+        else:
+            flash(f'Collected {tokens} tokens ({crypto_equivalent} {currency_config["unit"]})! Global Balance: {new_balance} tokens +{Config.XP_PER_CLAIM} XP', 'success')
     
     return redirect(url_for('main.dashboard', currency=currency))
 
-@main.route('/withdraw/<currency>', methods=['POST'])
+@main.route('/withdraw', methods=['POST'])
 @login_required
-def withdraw(currency):
+def withdraw():
+    currency = request.form.get('currency', 'BTC')
     if currency not in Config.SUPPORTED_CURRENCIES:
         flash('Invalid currency', 'error')
         return redirect(url_for('main.dashboard'))
     
-    token_balance = current_user.get_token_balance(currency)
+    token_balance = current_user.get_token_balance()
     currency_config = Config.SUPPORTED_CURRENCIES[currency]
     
-    if token_balance < Config.MIN_WITHDRAW_TOKENS:
-        flash(f'Minimum withdrawal is {Config.MIN_WITHDRAW_TOKENS} tokens', 'error')
-        return redirect(url_for('main.dashboard', currency=currency))
+    # Get level bonuses for withdrawal threshold reduction
+    bonuses = current_user.get_level_bonuses()
+    withdrawal_reduction = bonuses['withdrawal_reduction']
+    effective_min_withdraw = int(Config.MIN_WITHDRAW_TOKENS * (1 - withdrawal_reduction / 100))
+    effective_min_withdraw = max(100, effective_min_withdraw)  # Minimum 100 tokens
     
-    crypto_amount = tokens_to_crypto(token_balance)
+    if token_balance < effective_min_withdraw:
+        flash(f'Minimum withdrawal is {effective_min_withdraw} tokens (reduced from {Config.MIN_WITHDRAW_TOKENS} due to Level {current_user.level} bonus)', 'error')
+        return redirect(url_for('main.dashboard'))
+    
+    crypto_amount = tokens_to_crypto(token_balance, currency)
     success, result = send_to_faucetpay(current_user.email, crypto_amount, currency)
     
     if success:
@@ -654,9 +751,15 @@ def withdraw(currency):
             completed_at=datetime.now(timezone.utc)
         )
         db.session.add(withdrawal)
-        current_user.subtract_tokens(currency, token_balance)
+        current_user.subtract_tokens(token_balance)
         
-        flash(f'Withdrawal successful! {token_balance} tokens ({crypto_amount} {currency_config["unit"]}) sent to FaucetPay!', 'success')
+        # Award XP for withdrawal
+        level_up, new_level, old_level = current_user.add_experience(Config.XP_PER_WITHDRAWAL)
+        
+        if level_up:
+            flash(f'🎉 LEVEL UP! You reached Level {new_level}! Withdrawal successful! {token_balance} tokens ({crypto_amount} {currency_config["unit"]}) sent to FaucetPay! +{Config.XP_PER_WITHDRAWAL} XP', 'success')
+        else:
+            flash(f'Withdrawal successful! {token_balance} tokens ({crypto_amount} {currency_config["unit"]}) sent to FaucetPay! +{Config.XP_PER_WITHDRAWAL} XP', 'success')
     else:
         withdrawal = Withdrawal(
             user_id=current_user.id,
@@ -671,7 +774,7 @@ def withdraw(currency):
         
         flash(f'Withdrawal failed: {result}', 'error')
     
-    return redirect(url_for('main.dashboard', currency=currency))
+    return redirect(url_for('main.dashboard'))
 
 @main.route('/faucet/<currency>')
 def faucet(currency):
@@ -690,8 +793,11 @@ def faucet(currency):
     
     if current_user.is_authenticated:
         can_claim, cooldown_remaining = current_user.can_claim(currency)
-        token_balance = current_user.get_token_balance(currency)
+        token_balance = current_user.get_token_balance()
         form_token = generate_form_token()
+    
+    # Get currency-specific token rate from database or config
+    token_rate = CryptoRate.get_rate(currency)
     
     return render_template('faucet.html',
                          currency=currency,
@@ -707,7 +813,7 @@ def faucet(currency):
                          top_users=top_users,
                          days_running=days_running,
                          min_withdraw=Config.MIN_WITHDRAW_TOKENS,
-                         token_rate=Config.TOKEN_TO_CRYPTO_RATE,
+                         token_rate=token_rate,
                          form_token=form_token,
                          instant_percentage=Config.INSTANT_PAY_PERCENTAGE,
                          recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
@@ -751,8 +857,8 @@ def get_balance(currency):
     if currency not in Config.SUPPORTED_CURRENCIES:
         return jsonify({'error': 'Invalid currency'}), 400
     
-    token_balance = current_user.get_token_balance(currency)
-    crypto_balance = tokens_to_crypto(token_balance)
+    token_balance = current_user.get_token_balance()
+    crypto_balance = tokens_to_crypto(token_balance, currency)
     
     return jsonify({
         'tokens': token_balance,
@@ -765,3 +871,21 @@ def get_balance(currency):
 def new_form_token():
     """Generate a new form token for AJAX form refreshes"""
     return jsonify({'token': generate_form_token()})
+
+@main.route('/admin/update-rates', methods=['POST'])
+@login_required
+def admin_update_rates():
+    """Admin route to manually trigger rate updates"""
+    # Check if user is admin (you can add proper admin check here)
+    if not current_user.username == 'admin':  # Simple check - improve this
+        flash('Access denied', 'error')
+        return redirect(url_for('main.home'))
+    
+    success, message = CryptoRate.update_all_rates()
+    
+    if success:
+        flash(f'Rates updated successfully: {message}', 'success')
+    else:
+        flash(f'Rate update failed: {message}', 'error')
+    
+    return redirect(url_for('main.dashboard'))

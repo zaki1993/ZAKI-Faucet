@@ -29,14 +29,12 @@ def create_admin_user():
         db.session.add(admin)
         db.session.commit()
         
-        # Give admin some initial tokens for testing
-        for currency in Config.SUPPORTED_CURRENCIES.keys():
-            balance = UserBalance(
-                user_id=admin.id,
-                currency=currency,
-                tokens=500  # Give 500 tokens for testing
-            )
-            db.session.add(balance)
+        # Give admin some initial global tokens for testing
+        balance = UserBalance(
+            user_id=admin.id,
+            tokens=500  # Give 500 global tokens for testing
+        )
+        db.session.add(balance)
         
         db.session.commit()
         
@@ -45,7 +43,7 @@ def create_admin_user():
         print(f"   Username: admin")
         print(f"   Password: admin123")
         print(f"   Email: admin@test.com")
-        print(f"   Initial Balance: 500 tokens per currency")
+        print(f"   Initial Balance: 500 global tokens")
         print("=" * 40)
         print("\n🔗 Login at: http://127.0.0.1:5000/auth/login")
         

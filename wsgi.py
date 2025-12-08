@@ -2,15 +2,18 @@
 import sys
 import os
 
-# Add your project directory to the sys.path
-project_home = '/home/YOUR_USERNAME/ZAKI-Faucet'
+# Project path on PythonAnywhere
+project_home = '/home/streetzaki/freecrypto'
+
 if project_home not in sys.path:
     sys.path.insert(0, project_home)
 
-# Set environment variables
-os.environ['FLASK_ENV'] = 'production'
-os.environ['SECRET_KEY'] = 'your-super-secret-production-key-change-this'
-os.environ['FAUCETPAY_API_KEY'] = 'your-faucetpay-api-key'
+# Change to project directory so .env file can be found
+os.chdir(project_home)
 
+# Load environment variables from .env file
+from dotenv import load_dotenv
+load_dotenv(os.path.join(project_home, '.env'))
+
+# Import the Flask application
 from app import app as application
-
