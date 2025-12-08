@@ -91,6 +91,7 @@ class Config:
     SUSPICIOUS_FAST_CLAIMS = get_int('SUSPICIOUS_FAST_CLAIMS', 5)
     SUSPICIOUS_PATTERN_THRESHOLD = get_int('SUSPICIOUS_PATTERN_THRESHOLD', 10)  # Increased from 3 to 10 attempts
     TEMP_BAN_DURATION_MINUTES = get_int('TEMP_BAN_DURATION_MINUTES', 60)
+    PASSWORD_RESET_TOKEN_EXPIRY_MINUTES = get_int('PASSWORD_RESET_TOKEN_EXPIRY_MINUTES', 30)
     
     # ===========================================
     # LEVELING SYSTEM

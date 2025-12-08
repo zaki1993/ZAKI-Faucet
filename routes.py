@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, session
 from flask_login import login_user, logout_user, login_required, current_user
-from models import db, User, Claim, UserBalance, FaucetStats, Withdrawal, IPRateLimit, IPBan, SuspiciousActivity, ClaimAttempt, CryptoRate
+from models import db, User, Claim, UserBalance, FaucetStats, Withdrawal, IPRateLimit, IPBan, SuspiciousActivity, ClaimAttempt, CryptoRate, PasswordResetToken
 from config import Config
 from datetime import datetime, timezone, timedelta
 import random
@@ -8,6 +8,7 @@ import requests
 import hashlib
 import time
 import json
+import secrets
 
 main = Blueprint('main', __name__)
 auth = Blueprint('auth', __name__)
@@ -130,11 +131,7 @@ def verify_recaptcha(recaptcha_response):
             
             if score >= Config.RECAPTCHA_SCORE_THRESHOLD:
                 return True, score, f"Verified (score: {score:.2f}, action: {action})"
-            else:
-                # More lenient for login/register - lower threshold
-                if score >= 0.3:  # Very lenient threshold for auth
-                    return True, score, f"Verified (score: {score:.2f}, action: {action})"
-                return False, score, f"Low score: {score:.2f} (threshold: {Config.RECAPTCHA_SCORE_THRESHOLD})"
+            return False, score, f"Low score: {score:.2f} (threshold: {Config.RECAPTCHA_SCORE_THRESHOLD})"
         else:
             errors = result.get('error-codes', ['unknown-error'])
             error_msg = ', '.join(errors)
@@ -460,6 +457,86 @@ def logout():
     logout_user()
     flash('You have been logged out', 'info')
     return redirect(url_for('main.home'))
+
+@auth.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if current_user.is_authenticated:
+        return redirect(url_for('main.dashboard'))
+    
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        if not email or '@' not in email:
+            flash('Please enter a valid email', 'error')
+            return render_template('forgot_password.html', recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
+        
+        user = User.query.filter_by(email=email).first()
+        
+        # Always respond the same to avoid leaking account existence
+        flash('If that email is registered, a reset link has been sent.', 'info')
+        
+        if not user:
+            return redirect(url_for('auth.login'))
+        
+        # Generate token and store hashed
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=Config.PASSWORD_RESET_TOKEN_EXPIRY_MINUTES)
+        
+        reset_entry = PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at
+        )
+        db.session.add(reset_entry)
+        db.session.commit()
+        
+        reset_link = url_for('auth.reset_password', token=raw_token, _external=True)
+        
+        # In a real deployment, send email here. For now, log it for testing.
+        import logging
+        logging.info(f"[Password Reset] User: {user.username} Email: {user.email} Link: {reset_link}")
+        
+        return redirect(url_for('auth.login'))
+    
+    return render_template('forgot_password.html', recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
+
+@auth.route('/reset-password/<token>', methods=['GET', 'POST'])
+def reset_password(token):
+    if current_user.is_authenticated:
+        return redirect(url_for('main.dashboard'))
+    
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    reset_entry = PasswordResetToken.query.filter_by(token_hash=token_hash, used=False).first()
+    
+    if not reset_entry or reset_entry.is_expired():
+        flash('The password reset link is invalid or has expired.', 'error')
+        return redirect(url_for('auth.forgot_password'))
+    
+    user = reset_entry.user
+    
+    if request.method == 'POST':
+        password = request.form.get('password', '')
+        confirm = request.form.get('confirm_password', '')
+        
+        errors = []
+        if not password or len(password) < 6:
+            errors.append('Password must be at least 6 characters')
+        if password != confirm:
+            errors.append('Passwords do not match')
+        
+        if errors:
+            for err in errors:
+                flash(err, 'error')
+            return render_template('reset_password.html', token=token)
+        
+        user.set_password(password)
+        reset_entry.used = True
+        db.session.commit()
+        
+        flash('Your password has been reset. Please login with your new password.', 'success')
+        return redirect(url_for('auth.login'))
+    
+    return render_template('reset_password.html', token=token)
 
 @auth.route('/profile', methods=['GET', 'POST'])
 @login_required
@@ -876,8 +953,7 @@ def new_form_token():
 @login_required
 def admin_update_rates():
     """Admin route to manually trigger rate updates"""
-    # Check if user is admin (you can add proper admin check here)
-    if not current_user.username == 'admin':  # Simple check - improve this
+    if not getattr(current_user, 'is_admin', False):
         flash('Access denied', 'error')
         return redirect(url_for('main.home'))
     

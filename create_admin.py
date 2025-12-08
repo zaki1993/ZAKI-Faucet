@@ -22,7 +22,8 @@ def create_admin_user():
         admin = User(
             username='admin',
             email='admin@test.com',
-            ip_address='127.0.0.1'
+            ip_address='127.0.0.1',
+            is_admin=True
         )
         admin.set_password('admin123')
         

@@ -15,6 +15,7 @@ class User(UserMixin, db.Model):
     ip_address = db.Column(db.String(45), nullable=False, index=True)  # IPv6 can be up to 45 chars
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     is_active = db.Column(db.Boolean, default=True)
+    is_admin = db.Column(db.Boolean, default=False, nullable=False)
     
     # Leveling System
     experience_points = db.Column(db.BigInteger, default=0, nullable=False)
@@ -242,6 +243,26 @@ class Withdrawal(db.Model):
     def __repr__(self):
         return f'<Withdrawal {self.id}:{self.currency}={self.tokens} tokens>'
 
+
+class PasswordResetToken(db.Model):
+    """Password reset tokens hashed at rest."""
+    __tablename__ = 'password_reset_tokens'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    used = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    
+    user = db.relationship('User', backref=db.backref('password_reset_tokens', lazy='dynamic'))
+    
+    def is_expired(self):
+        now = datetime.now(timezone.utc)
+        expires_at = self.expires_at
+        if expires_at and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return expires_at < now
 
 class FaucetStats(db.Model):
     __tablename__ = 'faucet_stats'
