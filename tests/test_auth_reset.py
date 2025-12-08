@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime, timezone, timedelta
 
@@ -37,8 +38,10 @@ def test_forgot_password_and_reset_flow(client, create_user, monkeypatch):
     }, follow_redirects=False)
     assert resp.status_code == 302
 
-    token_hash = PasswordResetToken.query.first().token_hash
-    assert token_hash == PasswordResetToken.query.first().token_hash  # token stored
+    reset_entry = PasswordResetToken.query.first()
+    assert reset_entry is not None
+    assert reset_entry.token_hash == hashlib.sha256(raw_token.encode()).hexdigest()
+    assert reset_entry.used is False
 
     # Open reset page
     resp = client.get(f'/auth/reset-password/{raw_token}')
