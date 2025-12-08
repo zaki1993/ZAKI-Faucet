@@ -464,6 +464,14 @@ def forgot_password():
         return redirect(url_for('main.dashboard'))
     
     if request.method == 'POST':
+        recaptcha_response = request.form.get('g-recaptcha-response', '')
+        ip = get_client_ip()
+        recaptcha_ok, score, message = verify_recaptcha(recaptcha_response)
+        if not recaptcha_ok:
+            SuspiciousActivity.log_activity(ip, 'forgot_password_recaptcha', message, None, score)
+            flash(f'Verification failed: {message}', 'error')
+            return render_template('forgot_password.html', recaptcha_site_key=Config.RECAPTCHA_SITE_KEY)
+        
         email = request.form.get('email', '').strip().lower()
         if not email or '@' not in email:
             flash('Please enter a valid email', 'error')
